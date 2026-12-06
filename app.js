@@ -4217,6 +4217,32 @@ function showCropModal(img, mode, targetCharId) {
   draw();
 }
 
+sb.auth.onAuthStateChange(async function(event, session) {
+  if (event === 'PASSWORD_RECOVERY') {
+    const newPassword = prompt("Récupération de compte : entrez votre nouveau mot de passe (6 caractères minimum) :");
+    if (newPassword && newPassword.trim().length >= 6) {
+      const res = await sb.auth.updateUser({ password: newPassword.trim() });
+      if (res.error) {
+        alert("Erreur lors de la mise à jour : " + res.error.message);
+      } else {
+        alert("Mot de passe mis à jour avec succès ! Vous êtes connecté.");
+        init();
+      }
+    } else if (newPassword !== null) {
+      alert("Le mot de passe doit contenir au moins 6 caractères. Rechargez le lien reçu par email pour réessayer.");
+    }
+  }
+});
 
+async function handleForgotPassword() {
+  const emailInp = document.getElementById('auth-email');
+  const email = emailInp ? emailInp.value.trim() : prompt("Entrez l'adresse email de votre compte :");
+  if (!email) return alert("Veuillez saisir votre adresse email dans le champ Email avant de cliquer sur Mot de passe oublié.");
+  const res = await sb.auth.resetPasswordForEmail(email, {
+    redirectTo: 'https://robertwiset.github.io/fables-automne/'
+  });
+  if (res.error) alert("Erreur : " + res.error.message);
+  else alert("Un email de réinitialisation vient d'être envoyé à " + email + " ! Cliquez sur le lien reçu.");
+}
 
 init();

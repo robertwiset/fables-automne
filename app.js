@@ -42,6 +42,7 @@ async function sbFetch(url, options) {
   return r;
 }
 
+
 const sb = {
   auth: {
     getSession: async function() { return { data: { session: AUTH_USER ? { user: AUTH_USER } : null } }; },
@@ -60,6 +61,22 @@ const sb = {
       AUTH_TOKEN = d.access_token; REFRESH_TOKEN = d.refresh_token; AUTH_USER = d.user;
       if (AUTH_TOKEN) { localStorage.setItem('fa_token', AUTH_TOKEN); localStorage.setItem('fa_refresh', REFRESH_TOKEN); localStorage.setItem('fa_user', JSON.stringify(AUTH_USER)); }
       return { data: { user: d.user } };
+    },
+    resetPasswordForEmail: async function(email, opts) {
+      let url = SUPABASE_URL + '/auth/v1/recover';
+      if (opts && opts.redirectTo) url += '?redirect_to=' + encodeURIComponent(opts.redirectTo);
+      const r = await fetch(url, { method: 'POST', headers: apiHeaders(), body: JSON.stringify({ email: email }) });
+      const d = await r.json().catch(function() { return {}; });
+      if (!r.ok) return { error: { message: d.msg || d.error_description || d.message || 'Erreur envoi email' } };
+      return { data: d };
+    },
+    updateUser: async function(attrs) {
+      const r = await fetch(SUPABASE_URL + '/auth/v1/user', { method: 'PUT', headers: apiHeaders(), body: JSON.stringify(attrs) });
+      const d = await r.json().catch(function() { return {}; });
+      if (!r.ok) return { error: { message: d.msg || d.error_description || d.message || 'Erreur mise à jour' } };
+      AUTH_USER = d;
+      localStorage.setItem('fa_user', JSON.stringify(AUTH_USER));
+      return { data: { user: d } };
     },
     signOut: async function() {
       localStorage.removeItem('fa_token'); localStorage.removeItem('fa_refresh'); localStorage.removeItem('fa_user');
@@ -113,6 +130,8 @@ const sb = {
   }
 };
 
+
+
 let RULES = null, CURRENT_USER = null, CHARACTERS = [], SCENE = null, COMBAT = null, ROLLS = [], LAST_SNAPSHOT = '';
 let CREATE_CARACS = { Force: 8, Agilité: 8, Santé: 8, Connaissance: 8, Perception: 8, Présence: 8 };
 let CREATE_PORTRAIT = '';
@@ -145,12 +164,44 @@ function switchTab(tab) {
 }
 
 async function init() {
+  if (window.location.hash && window.location.hash.includes('access_token=')) {
+    const hashParams = new URLSearchParams(window.location.hash.substring(1));
+    const accessToken = hashParams.get('access_token');
+    const refreshToken = hashParams.get('refresh_token');
+    const type = hashParams.get('type');
+    if (accessToken) {
+      AUTH_TOKEN = accessToken;
+      REFRESH_TOKEN = refreshToken || '';
+      localStorage.setItem('fa_token', AUTH_TOKEN);
+      localStorage.setItem('fa_refresh', REFRESH_TOKEN);
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+
+      const uRes = await fetch(SUPABASE_URL + '/auth/v1/user', { headers: apiHeaders() });
+      if (uRes.ok) {
+        AUTH_USER = await uRes.json();
+        localStorage.setItem('fa_user', JSON.stringify(AUTH_USER));
+      }
+
+      if (type === 'recovery') {
+        const newPassword = prompt("Récupération de compte : entrez votre nouveau mot de passe (6 caractères minimum) :");
+        if (newPassword && newPassword.trim().length >= 6) {
+          const upd = await sb.auth.updateUser({ password: newPassword.trim() });
+          if (upd.error) alert("Erreur lors de la mise à jour : " + upd.error.message);
+          else alert("Mot de passe mis à jour avec succès !");
+        } else {
+          alert("Le mot de passe n'a pas été modifié (minimum 6 caractères).");
+        }
+      }
+    }
+  }
+
   const res = await sb.auth.getSession();
   if (res.data && res.data.session) {
     CURRENT_USER = res.data.session.user;
     await bootApp();
   }
 }
+
 
 async function signIn() {
   const email = document.getElementById('auth-email').value.trim();
@@ -4217,22 +4268,7 @@ function showCropModal(img, mode, targetCharId) {
   draw();
 }
 
-sb.auth.onAuthStateChange(async function(event, session) {
-  if (event === 'PASSWORD_RECOVERY') {
-    const newPassword = prompt("Récupération de compte : entrez votre nouveau mot de passe (6 caractères minimum) :");
-    if (newPassword && newPassword.trim().length >= 6) {
-      const res = await sb.auth.updateUser({ password: newPassword.trim() });
-      if (res.error) {
-        alert("Erreur lors de la mise à jour : " + res.error.message);
-      } else {
-        alert("Mot de passe mis à jour avec succès ! Vous êtes connecté.");
-        init();
-      }
-    } else if (newPassword !== null) {
-      alert("Le mot de passe doit contenir au moins 6 caractères. Rechargez le lien reçu par email pour réessayer.");
-    }
-  }
-});
+
 
 async function handleForgotPassword() {
   const emailInp = document.getElementById('auth-email');
